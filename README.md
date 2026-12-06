@@ -140,6 +140,7 @@ brew-snapshot setup              # register launchd agent for login automation
 All commands accept `--help` / `-h` and `--version` / `-V` without running the command or changing state.
 Unknown command options are rejected before execution.
 Snapshots, including automatic login snapshots, only record the currently installed state.
+The `Brewfile` leaves out global npm packages; `node-snapshot` keeps those per Node line.
 The previous `snapshot --greedy` workflow is now `upgrade --greedy`.
 
 ### State Files
