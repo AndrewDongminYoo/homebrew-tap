@@ -2,9 +2,9 @@ class NodeSnapshot < Formula
   desc "Manage nvm LTS versions and global npm packages with snapshots"
   homepage "https://github.com/AndrewDongminYoo/homebrew-tap"
   # Fill url + sha256 after creating a GitHub release tag
-  url "https://github.com/AndrewDongminYoo/homebrew-tap/archive/refs/tags/v0.7.6.tar.gz"
-  version "0.7.6"
-  sha256 "671c11178f5fb5261b4facc2b21d7babba12c84b4bfedd19538bd916a113a33c"
+  url "https://github.com/AndrewDongminYoo/homebrew-tap/archive/refs/tags/v0.7.7.tar.gz"
+  version "0.7.7"
+  sha256 "73ec66c85c37cb9fc747b2ae4597acbd48ce8d7c38db86fbbca526b272181c2b"
   license "MIT"
 
   head "https://github.com/AndrewDongminYoo/homebrew-tap.git", branch: "main"
