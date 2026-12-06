@@ -45,7 +45,7 @@ case "$1" in
   bundle)
     for arg in "$@"; do
       case "${arg}" in
-        --file=*) printf 'brew "git"\n' > "${arg#--file=}" ;;
+        --file=*) printf '%s\n' "${BREW_SNAPSHOT_TEST_BREWFILE:-brew \"git\"}" > "${arg#--file=}" ;;
         *) ;;
       esac
     done
@@ -68,6 +68,21 @@ export BREW_SNAPSHOT_TEST_CALLS="${TMPDIR_OPTIONS}/brew-calls"
   [[ "${call_count}" -eq 4 ]] || _fail "snapshot invoked unexpected Homebrew commands"
   [[ -f "${BREW_SNAPSHOT_DIR}/last_snapshot_utc" ]] || _fail "snapshot did not finish saving state"
   _pass "snapshot: saves state without update or upgrade"
+
+  # A global npm package linked from a local checkout cannot be restored from
+  # the registry, so snapshot drops its entry and keeps registry packages.
+  npm_root="${TMPDIR_OPTIONS}/npm-root"
+  mkdir -p "${npm_root}/registry-pkg" "${TMPDIR_OPTIONS}/checkout"
+  ln -s "${TMPDIR_OPTIONS}/checkout" "${npm_root}/linked-pkg"
+  # shellcheck disable=SC2016  # $1 and $2 belong to the generated mock script
+  printf '#!/bin/sh\n[ "$1 $2" = "root -g" ] && echo "%s"\n' "${npm_root}" > "${TMPDIR_OPTIONS}/mock-bin/npm"
+  chmod +x "${TMPDIR_OPTIONS}/mock-bin/npm"
+  output="$(BREW_SNAPSHOT_TEST_BREWFILE=$'brew "git"\nnpm "linked-pkg"\nnpm "registry-pkg"' "${BIN}" snapshot 2>&1)" || _fail "snapshot with npm: ${output}"
+  rm -f "${TMPDIR_OPTIONS}/mock-bin/npm"
+  saved_manifest="$(cat "${BREW_SNAPSHOT_DIR}/Brewfile")"
+  [[ "${saved_manifest}" == $'brew "git"\nnpm "registry-pkg"' ]] || _fail "snapshot kept a linked npm package or dropped another entry: ${saved_manifest}"
+  _assert_match "${output}" 'skip npm "linked-pkg"'
+  _pass "snapshot: drops npm packages linked from a local checkout"
 
   for option in '' --greedy; do
     : > "${BREW_SNAPSHOT_TEST_CALLS}"
