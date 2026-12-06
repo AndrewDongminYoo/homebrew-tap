@@ -5,29 +5,10 @@ STATE_DIR="${BREW_SNAPSHOT_DIR:-${HOME}/.local/share/brew-snapshot}"
 mkdir -p "${STATE_DIR}"
 
 echo "→ Brewfile"
-brew bundle dump --file="${STATE_DIR}/Brewfile" --force
-
-# brew bundle dump lists the global packages of the npm on PATH, including
-# packages linked from a local checkout (npm link, npm install -g <dir>).
-# The registry cannot restore those, so drop their entries.
-drop_linked_npm_entries() {
-  local brewfile="$1" npm_root name tmp
-  local names=()
-  command -v npm >/dev/null 2>&1 || return 0
-  npm_root="$(npm root -g 2>/dev/null)" || return 0
-  while IFS= read -r name; do
-    names+=("${name}")
-  done < <(sed -n 's/^npm "\([^"]*\)".*/\1/p' "${brewfile}")
-  for name in "${names[@]+"${names[@]}"}"; do
-    [[ -L "${npm_root}/${name}" ]] || continue
-    echo "  skip npm \"${name}\": linked to $(readlink "${npm_root}/${name}")"
-    tmp="$(mktemp)"
-    awk -v line="npm \"${name}\"" '$0 != line' "${brewfile}" > "${tmp}"
-    cat "${tmp}" > "${brewfile}"
-    rm -f "${tmp}"
-  done
-}
-drop_linked_npm_entries "${STATE_DIR}/Brewfile"
+# Global npm packages belong to node-snapshot, which keeps one lock per Node
+# line. brew bundle dump would list only the npm on PATH, so its list changes
+# with the active Node version and includes packages linked from local checkouts.
+brew bundle dump --file="${STATE_DIR}/Brewfile" --force --no-dump-npm
 
 echo "→ Brewfile.lock"
 brew info --json=v2 --installed > "${STATE_DIR}/Brewfile.lock"
