@@ -2,9 +2,9 @@ class BrewSnapshot < Formula
   desc "Snapshot and restore your Homebrew environment"
   homepage "https://github.com/AndrewDongminYoo/homebrew-tap"
   # Stable: fill url + sha256 after creating a GitHub release tag
-  url "https://github.com/AndrewDongminYoo/homebrew-tap/archive/refs/tags/v0.7.5.tar.gz"
-  version "0.7.5"
-  sha256 "33ac8570c0515355ed7c4980115b4313620d9d0803b0ea0d56d28162184ad911"
+  url "https://github.com/AndrewDongminYoo/homebrew-tap/archive/refs/tags/v0.7.6.tar.gz"
+  version "0.7.6"
+  sha256 "671c11178f5fb5261b4facc2b21d7babba12c84b4bfedd19538bd916a113a33c"
   license "MIT"
 
   head "https://github.com/AndrewDongminYoo/homebrew-tap.git", branch: "main"
