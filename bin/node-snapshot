@@ -25,7 +25,7 @@ case "${cmd}" in
       *)
         for arg in "$@"; do
           case "${cmd}:${arg}" in
-            snapshot:--force|upgrade:--check) continue ;;
+            consolidate:--dry-run|snapshot:--force|upgrade:--check) continue ;;
             *) ;;
           esac
           if [[ "${arg}" != -* ]]; then
@@ -65,12 +65,15 @@ case "${cmd}" in
     echo "  upgrade [alias]        Update LTS to latest and migrate packages"
     echo "  upgrade --check        Check for updates without installing"
     echo "  migrate <from> <to>    Copy packages from one LTS alias to another"
-    echo "  consolidate [alias]    Merge packages across all patch versions into the latest"
+    echo "  consolidate [--dry-run] [alias]"
+    echo "                         Merge packages across all patch versions into the latest"
     echo "  status                 Show tracked versions and lock file state"
     echo ""
     echo "Options (available with every command):"
     echo "  --help, -h             Show help without running the command"
     echo "  --version, -V          Show version without running the command"
+    echo ""
+    echo "Preview example: node-snapshot consolidate --dry-run iron"
     echo ""
     echo "State directory: ${NODE_SNAPSHOT_DIR}"
     ;;

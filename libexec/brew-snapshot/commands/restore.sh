@@ -10,6 +10,15 @@ if [[ ! -f "${BREWFILE}" ]]; then
   exit 1
 fi
 
+if [[ "${1:-}" == --dry-run ]]; then
+  if ! command -v brew >/dev/null; then
+    echo "Error: brew not found on PATH" >&2
+    exit 1
+  fi
+  echo "Would install from ${BREWFILE} with brew bundle"
+  exit 0
+fi
+
 echo "→ Installing from ${BREWFILE}"
 brew bundle --file="${BREWFILE}"
 
