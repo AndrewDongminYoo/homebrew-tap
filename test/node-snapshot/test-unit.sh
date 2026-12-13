@@ -263,7 +263,10 @@ nvm() {
             [[ "${v}" != N/A ]] || return 3
             export MOCK_VERSION="${v#v}" ;;
         version) _mock_resolve "$2" ;;
-        uninstall) echo "uninstall $2" >> "${NVM_DIR}/calls" ;;
+        uninstall)
+            echo "uninstall $2" >> "${NVM_DIR}/calls"
+            [[ "$2" != "${MOCK_FAIL_UNINSTALL:-}" ]] || return 7
+            mv "${NVM_DIR}/versions/node/$2" "${NVM_DIR}/removed-$2" ;;
         *) return 91 ;;
     esac
 }
@@ -306,6 +309,88 @@ calls="$(< "${cfix}/nvm/calls")"
 [[ -z "${calls}" && "${output}" == *"v20.3.0, which is not installed"* ]] \
     || _fail "an LTS alias ahead of the installs must stop consolidate before any change: ${calls} / ${output}"
 _pass "consolidate: LTS alias pointing at an uninstalled release changes nothing"
+
+consolidate=(env NVM_DIR="${cfix}/nvm" NODE_SNAPSHOT_DIR="${cfix}/state" "${BIN}" consolidate)
+
+for mode in single all; do
+    make_consolidate_fixture "${cfix}" v20.2.0
+    mkdir -p "${cfix}/nvm/versions/node/v20.0.0" "${cfix}/nvm/versions/node/v22.0.0"
+    printf 'v22.0.0\n' > "${cfix}/nvm/alias/lts/jod"
+    printf '{"tracked":["iron","jod"]}\n' > "${cfix}/state/config.json"
+    consolidate_args=()
+    [[ "${mode}" == all ]] || consolidate_args+=(iron)
+    command_exit=0
+    output="$(MOCK_FAIL_UNINSTALL=v20.0.0 "${consolidate[@]}" ${consolidate_args[@]+"${consolidate_args[@]}"} 2> "${cfix}/stderr")" || command_exit=$?
+    [[ "${command_exit}" -ne 0 ]] || _fail "${mode}: mixed removals must fail"
+    _assert_match "$(< "${cfix}/stderr")" 'failed to uninstall v20.0.0'
+    _assert_match "${output}" 'removed 1 old version(s)'
+    [[ "${output}" != *'Consolidate complete'* ]] || _fail "${mode}: partial failure reported success"
+    [[ -d "${cfix}/nvm/versions/node/v20.0.0" && ! -e "${cfix}/nvm/versions/node/v20.1.0" ]] \
+        || _fail "${mode}: failed patch should remain and successful patch should be gone"
+    if [[ "${mode}" == all ]]; then
+        [[ -f "${cfix}/state/lts-jod.lock.json" ]] || _fail "all: iron failure blocked jod"
+    fi
+
+    : > "${cfix}/nvm/calls"
+    output="$("${consolidate[@]}" ${consolidate_args[@]+"${consolidate_args[@]}"})" || _fail "${mode}: retry failed: ${output}"
+    _assert_match "${output}" 'removed 1 old version(s)'
+    _assert_match "${output}" 'Consolidate complete'
+    [[ "$(< "${cfix}/nvm/calls")" == 'uninstall v20.0.0' ]] || _fail "${mode}: retry did more than remove the remaining patch"
+
+    : > "${cfix}/nvm/calls"
+    output="$("${consolidate[@]}" ${consolidate_args[@]+"${consolidate_args[@]}"})" || _fail "${mode}: no-op failed: ${output}"
+    [[ ! -s "${cfix}/nvm/calls" ]] || _fail "${mode}: no-op changed packages or versions"
+    _assert_match "${output}" 'Consolidate complete'
+    _pass "consolidate: ${mode} counts successful removals, reports partial failures, and can retry"
+done
+
+make_consolidate_fixture "${cfix}" v20.2.0
+mkdir -p "${cfix}/nvm/versions/node/v20.2.0/lib/node_modules/pkg-a" "${cfix}/nvm/versions/node/v22.0.0"
+printf '{"name":"pkg-a","version":"2.0.0"}\n' > "${cfix}/nvm/versions/node/v20.2.0/lib/node_modules/pkg-a/package.json"
+printf 'v22.0.0\n' > "${cfix}/nvm/alias/lts/jod"
+printf '{"tracked":["iron","jod"]}\n' > "${cfix}/state/config.json"
+printf 'previous lock\n' > "${cfix}/state/lts-iron.lock.json"
+printf 'previous timestamp\n' > "${cfix}/state/last_snapshot_utc"
+# Any nvm sourcing is observable, even if no nvm command runs.
+cat > "${cfix}/nvm/nvm.sh" <<'SH'
+echo sourced >> "${NVM_DIR}/calls"
+exit 99
+SH
+cp -R "${cfix}" "${TMPDIR_OPTIONS}/before-preview"
+help_output="$("${BIN}" consolidate --help)"
+_assert_match "${help_output}" 'node-snapshot consolidate --dry-run iron'
+output="$("${consolidate[@]}" --dry-run iron)" || _fail "single-alias preview failed: ${output}"
+_assert_match "${output}" 'v20.2.0'
+_assert_match "${output}" 'pkg-a@2.0.0'
+_assert_match "${output}" 'Would run: npm install -g pkg-b@1.0.0'
+_assert_match "${output}" 'Would run: nvm uninstall v20.1.0'
+[[ "${output}" != *'npm install -g pkg-a@'* && "${output}" != *'lts/jod'* ]] || _fail "single-alias preview reported extra changes"
+output="$("${consolidate[@]}" --dry-run)" || _fail "all-alias preview failed: ${output}"
+_assert_match "${output}" 'lts/iron'
+_assert_match "${output}" 'lts/jod'
+diff -r "${TMPDIR_OPTIONS}/before-preview" "${cfix}" || _fail "consolidation preview changed state or packages"
+_pass "consolidate: dry-run help example previews one alias and all tracked aliases without changes"
+
+absent_state="${TMPDIR_OPTIONS}/absent-node-state"
+output="$(NVM_DIR="${cfix}/nvm" NODE_SNAPSHOT_DIR="${absent_state}" "${BIN}" consolidate iron --dry-run)" \
+    || _fail "single-alias preview with missing state failed: ${output}"
+_assert_match "${output}" 'lts/iron'
+command_exit=0
+output="$(NVM_DIR="${cfix}/nvm" NODE_SNAPSHOT_DIR="${absent_state}" "${BIN}" consolidate --dry-run 2>&1)" || command_exit=$?
+[[ "${command_exit}" -ne 0 ]] || _fail "preview must fail for a missing tracked alias"
+_assert_match "${output}" 'lts/iron'
+_assert_match "${output}" 'lts/jod'
+_assert_match "${output}" 'lts/krypton: alias not found in nvm'
+[[ ! -e "${absent_state}" ]] || _fail "preview created missing state"
+diff -r "${TMPDIR_OPTIONS}/before-preview" "${cfix}" || _fail "preview with missing state changed packages"
+_pass "consolidate: dry-run uses default aliases when config is absent and reports missing versions"
+
+printf '   ' > "${cfix}/state/config.json"
+if output="$("${consolidate[@]}" --dry-run 2>&1)"; then
+    _fail "empty configuration must not produce a successful preview"
+fi
+_assert_match "${output}" 'Could not read tracked aliases'
+_pass "consolidate: reject empty configuration before reporting a plan"
 
 ln -sfn "${fixture}/missing source" "${fixture}/nvm/versions/node/v20.1.0/lib/node_modules/@local/agent"
 seed_legacy_lock

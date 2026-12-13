@@ -132,7 +132,9 @@ brew-snapshot setup   # register launchd agent for login automation
 brew-snapshot snapshot           # save current Homebrew state without updating packages
 brew-snapshot upgrade           # update and upgrade Homebrew, then save state
 brew-snapshot upgrade --greedy   # include greedy cask upgrades, then save state
+brew-snapshot upgrade --dry-run --greedy # preview the update, greedy upgrade, and snapshot
 brew-snapshot restore            # reinstall from Brewfile on a new Mac
+brew-snapshot restore --dry-run  # show which Brewfile would be used
 brew-snapshot status             # show last snapshot info
 brew-snapshot setup              # register launchd agent for login automation
 ```
@@ -142,6 +144,7 @@ Unknown command options are rejected before execution.
 Snapshots, including automatic login snapshots, only record the currently installed state.
 The `Brewfile` leaves out global npm packages; `node-snapshot` keeps those per Node line.
 The previous `snapshot --greedy` workflow is now `upgrade --greedy`.
+Upgrade and restore previews leave packages and snapshots unchanged.
 
 ### State Files
 
@@ -202,6 +205,7 @@ node-snapshot upgrade --check       # check for updates without installing
 node-snapshot migrate iron jod      # copy packages from one LTS alias to another
 node-snapshot consolidate           # merge packages from all v20/v22/v24 patch versions into the latest
 node-snapshot consolidate jod       # consolidate a single LTS alias
+node-snapshot consolidate --dry-run jod # preview package installs and version removals
 node-snapshot status                # show tracked versions and lock file state
 ```
 
@@ -241,7 +245,11 @@ node-snapshot consolidate jod
 #   installed: 1, already present: 5
 ```
 
-After installation the lock file is updated via `snapshot`.
+After installation, `consolidate` saves the lock file and removes the older versions.
+If a removal fails, `consolidate` reports that version and exits with an error after attempting the other removals.
+Run `node-snapshot consolidate --dry-run jod` to see which version would stay, which packages would be installed, and which older versions would be removed.
+Omit the alias to preview all tracked aliases.
+With no config file, the preview uses the default tracked aliases without creating a config file.
 
 ### Protecting the lock from accidental wipes
 

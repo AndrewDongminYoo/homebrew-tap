@@ -43,6 +43,7 @@ case "$1" in
   update) exit "${BREW_SNAPSHOT_TEST_UPDATE_EXIT:-0}" ;;
   upgrade) exit "${BREW_SNAPSHOT_TEST_UPGRADE_EXIT:-0}" ;;
   bundle)
+    [[ "${2:-}" == dump ]] || exit 0
     for arg in "$@"; do
       case "${arg}" in
         --file=*) printf 'brew "git"\n' > "${arg#--file=}" ;;
@@ -104,6 +105,37 @@ export BREW_SNAPSHOT_TEST_CALLS="${TMPDIR_OPTIONS}/brew-calls"
     [[ "${saved_manifest}" == 'old manifest' ]] || _fail "${failed_step} failure: replaced the previous snapshot"
     _pass "upgrade: ${failed_step} failure preserves the previous snapshot"
   done
+
+  cp -R "${BREW_SNAPSHOT_DIR}" "${TMPDIR_OPTIONS}/previous-state"
+  : > "${BREW_SNAPSHOT_TEST_CALLS}"
+  help_output="$("${BIN}" --help)"
+  _assert_match "${help_output}" 'brew-snapshot upgrade --dry-run --greedy'
+  _assert_match "${help_output}" 'brew-snapshot restore --dry-run'
+  output="$("${BIN}" upgrade --dry-run)" || _fail "upgrade preview failed: ${output}"
+  _assert_match "${output}" 'brew update'
+  _assert_match "${output}" 'brew upgrade'
+  [[ "${output}" != *--greedy* ]] || _fail "default upgrade preview enabled greedy upgrades"
+  output="$("${BIN}" upgrade --dry-run --greedy)" || _fail "greedy upgrade preview failed: ${output}"
+  _assert_match "${output}" 'brew update'
+  _assert_match "${output}" 'brew upgrade --greedy'
+  _assert_match "${output}" "Would save a snapshot to ${BREW_SNAPSHOT_DIR}"
+  output="$("${BIN}" restore --dry-run)" || _fail "restore preview failed: ${output}"
+  _assert_match "${output}" 'brew bundle'
+  _assert_match "${output}" "${BREW_SNAPSHOT_DIR}/Brewfile"
+  [[ ! -s "${BREW_SNAPSHOT_TEST_CALLS}" ]] || _fail "a preview invoked brew"
+  diff -r "${TMPDIR_OPTIONS}/previous-state" "${BREW_SNAPSHOT_DIR}" || _fail "a preview changed the snapshot"
+  _pass "dry-run: help examples preview Homebrew actions without calling brew or rewriting the snapshot"
+
+  export BREW_SNAPSHOT_DIR="${TMPDIR_OPTIONS}/absent-state"
+  output="$("${BIN}" upgrade --greedy --dry-run)" || _fail "upgrade preview should accept a missing state directory: ${output}"
+  _assert_match "${output}" 'brew upgrade --greedy'
+  command_exit=0
+  output="$("${BIN}" restore --dry-run 2>&1)" || command_exit=$?
+  [[ "${command_exit}" -ne 0 ]] || _fail "restore preview must fail without a Brewfile"
+  _assert_match "${output}" "No Brewfile found at ${BREW_SNAPSHOT_DIR}/Brewfile"
+  [[ ! -e "${BREW_SNAPSHOT_DIR}" ]] || _fail "a preview created the state directory"
+  [[ ! -s "${BREW_SNAPSHOT_TEST_CALLS}" ]] || _fail "a preview with missing state invoked brew"
+  _pass "dry-run: upgrade needs no snapshot and restore reports a missing Brewfile"
 )
 
 # Copy the real dispatcher with blocked command scripts to keep setup tests safe.
@@ -239,8 +271,11 @@ _assert_match "${output}" "No Brewfile found"
 _pass "restore: no Brewfile → exits with error"
 
 printf "" > "${TMPDIR_STATE}/Brewfile"
-output="$("${BIN}" restore 2>&1)"
+: > "${BREW_SNAPSHOT_TEST_CALLS}"
+output="$(PATH="${TMPDIR_OPTIONS}/mock-bin:/usr/bin:/bin" "${BIN}" restore 2>&1)"
 _assert_match "${output}" "Installing from"
+[[ "$(< "${BREW_SNAPSHOT_TEST_CALLS}")" == "bundle --file=${TMPDIR_STATE}/Brewfile" ]] \
+  || _fail "restore did not pass the saved Brewfile to brew bundle"
 _pass "restore: Brewfile present → dispatches to brew bundle"
 
 echo ""; echo "All unit tests: PASS"

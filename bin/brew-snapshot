@@ -26,9 +26,10 @@ case "${cmd}" in
       help|--version) ;;
       *)
         for arg in "$@"; do
-          if [[ "${cmd}" == "upgrade" && "${arg}" == "--greedy" ]]; then
-            continue
-          fi
+          case "${cmd}:${arg}" in
+            restore:--dry-run|upgrade:--dry-run|upgrade:--greedy) continue ;;
+            *) ;;
+          esac
           echo "brew-snapshot: unknown option '${arg}' for '${cmd}'" >&2
           echo "Run 'brew-snapshot ${cmd} --help' for usage." >&2
           exit 1
@@ -53,8 +54,9 @@ case "${cmd}" in
     echo ""
     echo "Commands:"
     echo "  snapshot             Save current Homebrew state"
-    echo "  upgrade [--greedy]   Update and upgrade Homebrew, then save state"
-    echo "  restore              Reinstall packages from Brewfile"
+    echo "  upgrade [--dry-run] [--greedy]"
+    echo "                       Update and upgrade Homebrew, then save state"
+    echo "  restore [--dry-run]  Reinstall packages from Brewfile"
     echo "  status               Show last snapshot time and package counts"
     echo "  setup                Register launchd agent for automatic snapshots"
     echo "  help                 Show this help"
@@ -62,6 +64,10 @@ case "${cmd}" in
     echo "Options (available with every command):"
     echo "  --help, -h           Show help without running the command"
     echo "  --version, -V        Show version without running the command"
+    echo ""
+    echo "Preview examples:"
+    echo "  brew-snapshot upgrade --dry-run --greedy"
+    echo "  brew-snapshot restore --dry-run"
     echo ""
     echo "State directory: ${BREW_SNAPSHOT_DIR:-~/.local/share/brew-snapshot}"
     ;;

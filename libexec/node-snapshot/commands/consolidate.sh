@@ -2,18 +2,30 @@
 set -euo pipefail
 
 STATE_DIR="${NODE_SNAPSHOT_DIR:-${HOME}/.local/share/node-snapshot}"
+DEFAULT_CONFIG=$'{\n  "tracked": ["iron", "jod", "krypton"],\n  "check_interval_days": 7,\n  "last_check_utc": ""\n}'
+
+DRY_RUN=false
+alias_arg=""
+for arg in "$@"; do
+    case "${arg}" in
+        --dry-run) DRY_RUN=true ;;
+        *)         alias_arg="${alias_arg:-${arg}}" ;;
+    esac
+done
 
 NVM_DIR="${NVM_DIR:-${HOME}/.nvm}"
-# shellcheck source=/dev/null
-if [[ -s "${NVM_DIR}/nvm.sh" ]]; then
+if [[ ! -s "${NVM_DIR}/nvm.sh" ]]; then
+    echo "error: nvm not found at ${NVM_DIR}/nvm.sh" >&2
+    echo "Install nvm: https://github.com/nvm-sh/nvm" >&2
+    exit 1
+fi
+# Preview reads nvm metadata directly. Sourcing nvm can activate a version.
+if ! ${DRY_RUN}; then
+    # shellcheck source=/dev/null
     \. "${NVM_DIR}/nvm.sh"
     # Drop nvm's PATH entry so `nvm use` prepends its bin. Otherwise nvm swaps
     # the entry in place, behind any earlier node (e.g. a ~/.local/bin/node symlink).
     nvm deactivate >/dev/null 2>&1 || true
-else
-    echo "error: nvm not found at ${NVM_DIR}/nvm.sh" >&2
-    echo "Install nvm: https://github.com/nvm-sh/nvm" >&2
-    exit 1
 fi
 
 _self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,8 +33,7 @@ _self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _ensure_config() {
     mkdir -p "${STATE_DIR}"
     if [[ ! -f "${STATE_DIR}/config.json" ]]; then
-        printf '{\n  "tracked": ["iron", "jod", "krypton"],\n  "check_interval_days": 7,\n  "last_check_utc": ""\n}\n' \
-            > "${STATE_DIR}/config.json"
+        printf '%s\n' "${DEFAULT_CONFIG}" > "${STATE_DIR}/config.json"
     fi
 }
 
@@ -92,7 +103,13 @@ _consolidate_alias() {
         return 1
     fi
 
-    echo "→ lts/${lts_alias}: consolidating v${major}.x.x → v${latest_ver}"
+    local action_prefix=""
+    if ${DRY_RUN}; then
+        action_prefix="Would run: "
+        echo "→ lts/${lts_alias}: would retain v${latest_ver}"
+    else
+        echo "→ lts/${lts_alias}: consolidating v${major}.x.x → v${latest_ver}"
+    fi
 
     # Collect all installed patch directories for this major, oldest → newest
     local -a patch_dirs=()
@@ -137,8 +154,10 @@ _consolidate_alias() {
     else
         echo "  ${total} unique package(s) found"
 
-        nvm use "lts/${lts_alias}" >/dev/null 2>&1 \
-            || { echo "✗ lts/${lts_alias}: nvm use failed" >&2; return 1; }
+        if ! ${DRY_RUN}; then
+            nvm use "lts/${lts_alias}" >/dev/null 2>&1 \
+                || { echo "✗ lts/${lts_alias}: nvm use failed" >&2; return 1; }
+        fi
         local target_modules="${NVM_DIR}/versions/node/v${latest_ver}/lib/node_modules"
 
         local installed=0 skipped=0
@@ -161,53 +180,85 @@ _consolidate_alias() {
             else
                 local install_spec="${pkg}@${want_ver}"
                 [[ "${want_ver}" == file:* ]] && install_spec="${want_ver}"
-                echo "  npm install -g ${install_spec}"
-                # Without </dev/null the install inherits the rest of the package list on stdin.
-                npm install -g "${install_spec}" </dev/null \
-                    || { echo "✗ lts/${lts_alias}: npm install -g ${install_spec} failed; older patches kept" >&2; return 1; }
+                echo "  ${action_prefix}npm install -g ${install_spec}"
+                if ! ${DRY_RUN}; then
+                    # Without </dev/null the install inherits the rest of the package list on stdin.
+                    npm install -g "${install_spec}" </dev/null \
+                        || { echo "✗ lts/${lts_alias}: npm install -g ${install_spec} failed; older patches kept" >&2; return 1; }
+                fi
                 installed=$(( installed + 1 ))
             fi
         done < <(printf '%s' "${merged_json}" | jq -r 'to_entries[] | "\(.key)=\(.value)"' || true)
 
-        echo "  installed: ${installed}, already present: ${skipped}"
+        if ${DRY_RUN}; then
+            echo "  would install: ${installed}, already present: ${skipped}"
+        else
+            echo "  installed: ${installed}, already present: ${skipped}"
+        fi
         if [[ $(( installed + skipped )) -ne "${total}" ]]; then
             echo "✗ lts/${lts_alias}: handled $(( installed + skipped )) of ${total} package(s); older patches kept" >&2
             return 1
         fi
     fi
 
-    "${_self_dir}/snapshot.sh" "${lts_alias}" \
-        || { echo "✗ lts/${lts_alias}: snapshot failed; older patches kept" >&2; return 1; }
+    if ${DRY_RUN}; then
+        echo "  Would save a snapshot for lts/${lts_alias}"
+    else
+        "${_self_dir}/snapshot.sh" "${lts_alias}" \
+            || { echo "✗ lts/${lts_alias}: snapshot failed; older patches kept" >&2; return 1; }
+    fi
 
     # Uninstall all patch versions except the latest
-    local removed=0
+    local removed=0 failed=0
     for patch_dir in "${patch_dirs[@]}"; do
         local patch_ver
         patch_ver="$(basename "${patch_dir}" | tr -d 'v')"
         [[ "${patch_ver}" == "${latest_ver}" ]] && continue
-        echo "  nvm uninstall v${patch_ver}"
-        nvm uninstall "v${patch_ver}" 2>/dev/null || \
+        echo "  ${action_prefix}nvm uninstall v${patch_ver}"
+        ${DRY_RUN} && continue
+        if nvm uninstall "v${patch_ver}" 2>/dev/null; then
+            removed=$(( removed + 1 ))
+        else
             echo "  ⚠ failed to uninstall v${patch_ver}" >&2
-        removed=$(( removed + 1 ))
+            failed=1
+        fi
     done
-    # An if keeps "nothing to remove" from becoming the function's exit status.
     if [[ "${removed}" -gt 0 ]]; then
         echo "  removed ${removed} old version(s)"
     fi
+    return "${failed}"
 }
 
-_ensure_config
+if ! ${DRY_RUN}; then
+    _ensure_config
+fi
 
-alias_arg="${1:-}"
 if [[ -n "${alias_arg}" ]]; then
     _consolidate_alias "${alias_arg}"
 else
+    config="${DEFAULT_CONFIG}"
+    if [[ -f "${STATE_DIR}/config.json" ]]; then
+        config="$(< "${STATE_DIR}/config.json")"
+    fi
+    aliases="$(jq -rs 'if length == 1 and (.[0].tracked | type == "array") then .[0].tracked[] else error("invalid config") end' <<< "${config}")" || {
+        echo "✗ Could not read tracked aliases from ${STATE_DIR}/config.json" >&2
+        exit 1
+    }
+    failed=0
     while IFS= read -r lts_alias; do
+        [[ -n "${lts_alias}" ]] || continue
         # shellcheck disable=SC2310
-        ( _consolidate_alias "${lts_alias}" ) || \
+        ( _consolidate_alias "${lts_alias}" ) </dev/null || {
             echo "⚠ lts/${lts_alias}: consolidate failed" >&2
-    done < <(jq -r '.tracked[]' "${STATE_DIR}/config.json" 2>/dev/null || true)
+            failed=1
+        }
+    done <<< "${aliases}"
+    [[ "${failed}" -eq 0 ]] || exit "${failed}"
 fi
 
 echo ""
-echo "✓ Consolidate complete"
+if ${DRY_RUN}; then
+    echo "✓ Consolidation preview complete"
+else
+    echo "✓ Consolidate complete"
+fi
