@@ -241,7 +241,8 @@ node-snapshot consolidate jod
 #   installed: 1, already present: 5
 ```
 
-After installation the lock file is updated via `snapshot`.
+After installation, `consolidate` saves the lock file and removes the older versions.
+If a removal fails, `consolidate` reports that version and exits with an error after attempting the other removals.
 
 ### Protecting the lock from accidental wipes
 

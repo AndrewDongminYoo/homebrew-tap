@@ -180,20 +180,23 @@ _consolidate_alias() {
         || { echo "✗ lts/${lts_alias}: snapshot failed; older patches kept" >&2; return 1; }
 
     # Uninstall all patch versions except the latest
-    local removed=0
+    local removed=0 failed=0
     for patch_dir in "${patch_dirs[@]}"; do
         local patch_ver
         patch_ver="$(basename "${patch_dir}" | tr -d 'v')"
         [[ "${patch_ver}" == "${latest_ver}" ]] && continue
         echo "  nvm uninstall v${patch_ver}"
-        nvm uninstall "v${patch_ver}" 2>/dev/null || \
+        if nvm uninstall "v${patch_ver}" 2>/dev/null; then
+            removed=$(( removed + 1 ))
+        else
             echo "  ⚠ failed to uninstall v${patch_ver}" >&2
-        removed=$(( removed + 1 ))
+            failed=1
+        fi
     done
-    # An if keeps "nothing to remove" from becoming the function's exit status.
     if [[ "${removed}" -gt 0 ]]; then
         echo "  removed ${removed} old version(s)"
     fi
+    return "${failed}"
 }
 
 _ensure_config
@@ -202,11 +205,16 @@ alias_arg="${1:-}"
 if [[ -n "${alias_arg}" ]]; then
     _consolidate_alias "${alias_arg}"
 else
+    failed=0
     while IFS= read -r lts_alias; do
+        [[ -n "${lts_alias}" ]] || continue
         # shellcheck disable=SC2310
-        ( _consolidate_alias "${lts_alias}" ) || \
+        ( _consolidate_alias "${lts_alias}" ) </dev/null || {
             echo "⚠ lts/${lts_alias}: consolidate failed" >&2
+            failed=1
+        }
     done < <(jq -r '.tracked[]' "${STATE_DIR}/config.json" 2>/dev/null || true)
+    [[ "${failed}" -eq 0 ]] || exit "${failed}"
 fi
 
 echo ""
