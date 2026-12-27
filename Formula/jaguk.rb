@@ -1,8 +1,8 @@
 class Jaguk < Formula
   desc "Trace a line of code to the coding agent session and prompt that wrote it"
   homepage "https://github.com/AndrewDongminYoo/jaguk"
-  url "https://github.com/AndrewDongminYoo/jaguk/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "b390e7a522d5b2095055953969dcaa04e2c2890574949e0ad6c84c10aa68c13f"
+  url "https://github.com/AndrewDongminYoo/jaguk/archive/refs/tags/v0.2.0.tar.gz"
+  sha256 "2026dab350326ac1e6b3d38dba2faea7163c96bb5d771d33a0c95eb138ee87ae"
   license "MIT"
   head "https://github.com/AndrewDongminYoo/jaguk.git", branch: "main"
 
