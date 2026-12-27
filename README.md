@@ -6,13 +6,14 @@
 
 A Homebrew tap with CLI tools for running and snapshotting a Mac development environment.
 
-| Tool            | Purpose                                                     |
-| --------------- | ----------------------------------------------------------- |
-| `maintainer`    | Terminal dashboard over every repository you can push to    |
-| `imgen`         | Terminal browser and generator for Codex-generated images   |
-| `brew-snapshot` | Snapshot and restore your Homebrew environment              |
-| `node-snapshot` | Manage nvm LTS versions and global npm package locks        |
-| `histfix`       | Find and replace zsh history with literal or regex matching |
+| Tool            | Purpose                                                                   |
+| --------------- | ------------------------------------------------------------------------- |
+| `maintainer`    | Terminal dashboard over every repository you can push to                  |
+| `imgen`         | Terminal browser and generator for Codex-generated images                 |
+| `brew-snapshot` | Snapshot and restore your Homebrew environment                            |
+| `node-snapshot` | Manage nvm LTS versions and global npm package locks                      |
+| `histfix`       | Find and replace zsh history with literal or regex matching               |
+| `jaguk`         | Trace a line of code to the coding agent session and prompt that wrote it |
 
 ## Requirements
 
@@ -22,6 +23,7 @@ A Homebrew tap with CLI tools for running and snapshotting a Mac development env
 - `brew-snapshot`: no extra dependencies.
 - `node-snapshot`: [nvm](https://github.com/nvm-sh/nvm) installed (loaded from `$NVM_DIR/nvm.sh`); `jq` is pulled in automatically as a formula dependency.
 - `histfix`: zsh 5.9 and Python 3.9 or newer; the formula installs Python 3.14.
+- `jaguk`: transcripts of Claude Code or Codex on the same machine; the formula installs Node.js.
 
 `maintainer` and `imgen` ship a prebuilt binary rather than a script, and that binary is built on Apple Silicon; the formulae declare `arch: :arm64` so Homebrew refuses rather than installing something that cannot run.
 
@@ -35,13 +37,14 @@ brew install AndrewDongminYoo/tap/imgen
 brew install AndrewDongminYoo/tap/brew-snapshot
 brew install AndrewDongminYoo/tap/node-snapshot
 brew install AndrewDongminYoo/tap/histfix
+brew install AndrewDongminYoo/tap/jaguk
 ```
 
 Or add the tap once, then install by short name:
 
 ```bash
 brew tap AndrewDongminYoo/tap
-brew install maintainer imgen brew-snapshot node-snapshot histfix
+brew install maintainer imgen brew-snapshot node-snapshot histfix jaguk
 ```
 
 Each tool needs a one-time setup step — see its section below.
@@ -318,12 +321,27 @@ See [source, setup, regex syntax, and shared-history limitations](https://github
 
 ---
 
+## jaguk
+
+`git blame` stops at the commit; `jaguk` goes on to the coding agent session and the prompt.
+It reads the transcripts that Claude Code and Codex keep on your machine, and sends nothing.
+
+```bash
+brew install AndrewDongminYoo/tap/jaguk
+jaguk demo              # an invented project, without reading your transcripts
+jaguk blame <file>      # who wrote each line, in one of your repositories
+```
+
+[Source and full documentation](https://github.com/AndrewDongminYoo/jaguk)
+
+---
+
 ## Updating
 
 List only the tools you installed: `brew upgrade` exits with an error for a formula that is not installed.
 
 ```bash
-brew update && brew upgrade maintainer imgen brew-snapshot node-snapshot histfix
+brew update && brew upgrade maintainer imgen brew-snapshot node-snapshot histfix jaguk
 ```
 
 To update a HEAD installation of `histfix`, fetch upstream changes explicitly:
@@ -335,9 +353,10 @@ brew upgrade --fetch-HEAD AndrewDongminYoo/tap/histfix
 ## Uninstalling
 
 If you configured `histfix` in `.zshrc`, remove its `source` line before uninstalling.
+`jaguk` keeps an index of your prompts in `~/.cache/jaguk`; delete that directory too.
 
 ```bash
-brew uninstall maintainer imgen brew-snapshot node-snapshot histfix
+brew uninstall maintainer imgen brew-snapshot node-snapshot histfix jaguk
 brew untap AndrewDongminYoo/tap
 ```
 
